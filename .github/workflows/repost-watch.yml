@@ -1,0 +1,61 @@
+name: Repost watch
+
+# Needs, under Settings > Secrets and variables > Actions:
+#   secrets WATCH_USERS, NTFY_TOPIC, and optionally TIKTOK_SESSION
+on:
+  schedule:
+    - cron: "2-59/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repost-watch
+
+jobs:
+  watch:
+    # Scheduled runs stay off until the secrets exist in your own copy.
+    if: github.repository != 'xtofuub/Repostify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # --prod leaves out Electron and the build tools.
+      - run: pnpm install --prod --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cloakbrowser
+          key: cloakbrowser-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # A cache entry cannot be overwritten, so each run saves a new one and
+      # restores the latest.
+      - uses: actions/cache/restore@v4
+        with:
+          path: watch-state.json
+          key: watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: watch-state-
+      - name: Restore TikTok session
+        env:
+          TIKTOK_SESSION: ${{ secrets.TIKTOK_SESSION }}
+        run: |
+          if [ -n "$TIKTOK_SESSION" ]; then
+            printf '%s' "$TIKTOK_SESSION" > .tiktok-session.json
+          fi
+      - name: Check for new reposts
+        env:
+          WATCH_USERS: ${{ secrets.WATCH_USERS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: node scripts/watch.mjs
+      # Saved even when one account failed, so sent alerts are not repeated.
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('watch-state.json') != ''
+        with:
+          path: watch-state.json
+          key: watch-state-${{ github.run_id }}-${{ github.run_attempt }}

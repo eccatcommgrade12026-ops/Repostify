@@ -1,0 +1,9 @@
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  msw: false
+  sharp: false
+  unrs-resolver: false
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
